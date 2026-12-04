@@ -36,6 +36,10 @@ h2{font:800 18px/1.2 Archivo,"Noto Sans KR",sans-serif;margin:0 0 10px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{min-height:44px;padding:0 12px;border:0;background:var(--pane);font-size:14px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.voice{margin-top:0}.vlab{font-size:14px;font-weight:500}
+#voiceSel{font-size:16px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);max-width:min(100%,22em)}
+.vtip{font-size:14px;background:var(--pane);border-radius:10px;padding:10px 12px;margin:6px 0}
+.vtip[hidden]{display:none}
 .loopinfo{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
 .tabs{display:flex;gap:4px;margin:24px 0 0;border-bottom:2px solid var(--line);overflow-x:auto}
 .tabs button{flex:none;min-height:46px;padding:0 16px;border:0;background:none;font-weight:700;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-2px}
@@ -113,6 +117,8 @@ mark{background:var(--hl);color:inherit;padding:0 2px;border-radius:3px}
       <button class="btn" id="clrAB">반복 해제</button>
       <div class="seg" role="group" aria-label="재생 속도"><button data-rate="0.75" aria-pressed="false">0.75×</button><button data-rate="1" aria-pressed="true">1×</button><button data-rate="1.25" aria-pressed="false">1.25×</button></div>
     </div>
+    <div class="bar voice"><label class="vlab" for="voiceSel">예문 음성</label><select id="voiceSel" aria-label="예문 읽기 음성"></select><button class="btn" id="voiceTest">음성 들어보기</button></div>
+    <p class="vtip" id="voiceTip" hidden>지금 기기에는 자연스러운 영어 음성이 없어서 기계음처럼 들릴 수 있어요. <b>아이폰</b>: 설정 → 손쉬운 사용 → 읽기 및 말하기 → 음성 → 영어 → <b>Ava(프리미엄)</b> 또는 Zoe(프리미엄)를 다운로드한 뒤 앱을 다시 열어 주세요. <b>PC</b>: Microsoft Edge로 열면 ‘Natural’ 음성이 제공돼요. 발음은 위 VOA 영상의 실제 목소리가 가장 정확해요.</p>
     <div class="loopinfo" id="loopinfo">구간 반복 꺼짐 · 단축키: Space 재생/정지, ←/→ 5초 이동, A·B 구간 지정</div>
 
     <div class="tabs" role="tablist">
@@ -207,7 +213,21 @@ function syncPP(){$('pp').textContent=P&&!P.paused()?'❚❚ 정지':'▶ 재생
 function loopInfo(){$('loopinfo').textContent=A!=null&&B!=null?`구간 반복 ${fmt(A)} → ${fmt(B)}`:A!=null?`A 지점 ${fmt(A)} · B 지점을 찍으면 반복 시작`:'구간 반복 꺼짐 · 단축키: Space 재생/정지, ←/→ 5초 이동, A·B 구간 지정';$('setA').classList.toggle('on',A!=null);$('setB').classList.toggle('on',B!=null)}
 
 /* ---------- TTS ---------- */
-function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=rate*.95;const v=speechSynthesis.getVoices().find(v=>/^en[-_]US/i.test(v.lang));if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+/* 기기에 있는 영어 음성 중 가장 자연스러운 것을 고른다 (Edge Natural, Safari Premium/Enhanced, Google 순) */
+const NOVELTY=/Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Pipe Organ|Fred|Junior|Ralph|Kathy|Princess|Bruce|Agnes|Vicki|Victoria|Grandma|Grandpa|Rocko|Shelley|Flo|Eddy|Reed|Sandy/i;
+function vScore(v){const n=v.name;if(!/^en[-_]/i.test(v.lang))return -999;if(NOVELTY.test(n))return -100;let s=0;
+ if(/Natural|Neural/i.test(n))s+=60;if(/Online/i.test(n))s+=20;if(/Premium/i.test(n))s+=55;if(/Enhanced/i.test(n))s+=40;if(/^Google/i.test(n))s+=30;
+ if(/Samantha|Ava|Allison|Susan|Zoe|Evan|Nathan|Tom|Aria|Jenny|Guy|Michelle|Ana|Emma|Brian|Andrew|Christopher|Eric|Roger|Steffan|Serena|Daniel|Karen|Moira|Tessa|Libby|Sonia|Ryan|Natasha|William/i.test(n))s+=15;
+ if(/eSpeak|Desktop|Compact/i.test(n))s-=25;if(/en[-_]US/i.test(v.lang))s+=10;else if(/en[-_](GB|AU|CA|IE|NZ)/i.test(v.lang))s+=6;if(v.localService===false)s+=3;return s}
+let VOICES=[],voiceURI=S.get('voice','');
+function loadVoices(){try{VOICES=speechSynthesis.getVoices().filter(v=>vScore(v)>-100).sort((a,b)=>vScore(b)-vScore(a))}catch(e){VOICES=[]}
+ const sel=$('voiceSel');if(!sel)return;
+ sel.innerHTML=VOICES.length?VOICES.map(v=>`<option value="${esc(v.voiceURI)}">${esc(v.name.replace(/\s*\(.*?\)\s*/g,' ').trim())} · ${esc(v.lang)}${vScore(v)>=40?' ★':''}</option>`).join(''):'<option value="">기본 음성</option>';
+ if(!VOICES.some(v=>v.voiceURI===voiceURI))voiceURI=VOICES[0]?VOICES[0].voiceURI:'';sel.value=voiceURI;
+ $('voiceTip').hidden=!(VOICES.length===0||vScore(VOICES[0])<40)}
+function pickVoice(){return VOICES.find(v=>v.voiceURI===voiceURI)||VOICES[0]||null}
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=Math.min(1.2,rate*(v&&/Natural|Neural|Premium|Enhanced/i.test(v.name)?1:.92));u.pitch=1;setTimeout(()=>speechSynthesis.speak(u),60)}catch(e){}}
+try{loadVoices();speechSynthesis.onvoiceschanged=loadVoices;setTimeout(loadVoices,800)}catch(e){}
 
 /* ---------- render ---------- */
 function renderList(){
@@ -266,6 +286,8 @@ $('back5').onclick=()=>P&&P.seek(P.t()-5);$('fwd5').onclick=()=>P&&P.seek(P.t()+
 $('setA').onclick=()=>{if(!P)return;A=P.t();if(B!=null&&B<=A)B=null;loopInfo()};
 $('setB').onclick=()=>{if(!P)return;const t=P.t();if(A==null)A=Math.max(0,t-5);if(t>A){B=t;P.seek(A);P.play()}loopInfo()};
 $('clrAB').onclick=()=>{A=B=null;loopInfo()};
+$('voiceSel').onchange=e=>{voiceURI=e.target.value;S.set('voice',voiceURI);say('Hi! This is how I sound. Let\'s cut through the red tape.')};
+$('voiceTest').onclick=()=>say('Hi! This is how I sound. Let\'s cut through the red tape.');
 document.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{rate=+b.dataset.rate;document.querySelectorAll('[data-rate]').forEach(x=>x.setAttribute('aria-pressed',x===b));P&&P.rate(rate)});
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;if(tab==='add')edit=null;renderPanel()}};
 $('lessons').onclick=e=>{const b=e.target.closest('[data-id]');if(b)select(b.dataset.id)};
